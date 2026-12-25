@@ -324,8 +324,7 @@ textarea.text-input{resize:vertical;line-height:1.5}
   .welcome-main{grid-template-columns:1fr;gap:25px;max-width:540px}
   .welcome-art{display:none}
   .welcome-main h1{font-size:46px}
-  .workarea,.workarea.hide-panel{grid-template-columns:var(--tools) minmax(0,1fr)}
-  .right-panel{position:absolute;right:env(safe-area-inset-right);top:calc(var(--top) + env(safe-area-inset-top));bottom:calc(var(--bottom) + env(safe-area-inset-bottom));width:248px;z-index:9;box-shadow:-5px 0 20px #0001}
+  :root{--panel:224px}
   .topbar .brand{display:none}
   .topbar .new-text{display:none}
   .status-right{display:none}
@@ -1242,10 +1241,11 @@ function composite(c,background=true,r=null,withTexts=true){
   for(const l of layers){
     if(!l.visible||l.opacity<=0)continue;
     c.globalAlpha=l.opacity;c.globalCompositeOperation=l.blend;c.drawImage(l.canvas,x,y,w,h,x,y,w,h);
-    if(withTexts&&texts.length){const ts=texts.filter(t=>t.layer===l);if(ts.length){c.save();c.beginPath();c.rect(x,y,w,h);c.clip();for(const t of ts)drawTextObj(c,t);c.restore();c.globalAlpha=l.opacity;c.globalCompositeOperation=l.blend}}
+    if(withTexts&&texts.length){const ts=texts.filter(t=>t.layer===l&&(!r||rectsMeet(textBox(t),r)));if(ts.length){c.save();c.beginPath();c.rect(x,y,w,h);c.clip();for(const t of ts)drawTextObj(c,t);c.restore();c.globalAlpha=l.opacity;c.globalCompositeOperation=l.blend}}
   }
   c.globalAlpha=1;c.globalCompositeOperation='source-over';
 }
+function rectsMeet(a,b){return !!a&&!!b&&a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h}
 function render(r){if(r&&!dirtyFull)dirtyRect=union(dirtyRect,clipRect(r,W,H));else{dirtyFull=true;dirtyRect=null}if(!paintFrame)paintFrame=requestAnimationFrame(flush)}
 function flush(){paintFrame=0;if(dirtyFull||dirtyRect)composite(vctx,true,dirtyFull?null:dirtyRect);dirtyRect=null;dirtyFull=false}
 function resizeView(){
@@ -1265,7 +1265,8 @@ function updateTransform(){
   view.style.imageRendering=scale>=3?'pixelated':'';$('zoom-label').textContent=Math.round(scale*100)+'%';
   positionBox();drawOverlay();
 }
-function fit(){measure();const r=stageRect;if(!r.width||!r.height)return;scale=clamp(Math.min((r.width-40)/W,(r.height-92)/H),.05,8);tx=0;ty=-22;autoFit=true;updateTransform()}
+function fit(){measure();const r=stageRect;if(!r.width||!r.height)return;const sh=$('filter-sheet').hidden?0:$('filter-sheet').offsetHeight;
+  if(sh){scale=clamp(Math.min((r.width-40)/W,(r.height-sh-24)/H),.05,8);tx=0;ty=-sh/2}else{scale=clamp(Math.min((r.width-40)/W,(r.height-92)/H),.05,8);tx=0;ty=-22}autoFit=true;updateTransform()}
 function relayout(){if(autoFit)fit();else{measure();updateTransform()}}
 function toCanvas(cx,cy){const r=stageRect;return {x:(cx-r.left-(r.width-W*scale)/2-tx)/scale,y:(cy-r.top-(r.height-H*scale)/2-ty)/scale}}
 function toStage(x,y){const r=stageRect;return {x:(r.width-W*scale)/2+tx+x*scale,y:(r.height-H*scale)/2+ty+y*scale}}
@@ -1428,7 +1429,7 @@ function addRecent(c){pref.recent=[c,...pref.recent.filter(x=>x!==c)].slice(0,10
 function renderRecent(){const host=$('recent');host.replaceChildren();for(const c of pref.recent){const b=document.createElement('button');b.className='swatch';b.style.background=c;b.title=c;b.setAttribute('aria-label','최근 색 '+c);b.onclick=()=>setColor(c);host.append(b)}}
 function setColor(c){
   color=c.toLowerCase();$('color').value=color;$('hex').value=color;
-  $$('.swatch').forEach(b=>b.classList.toggle('active',b.dataset.color===color));$('status-dot').style.background=color;
+  $$('.swatch').forEach(b=>b.classList.toggle('active',b.dataset.color===color));$('status-dot').style.background=color;if(isBrushTool(tool))drawCardPreview();
   if(selText&&tool==='text'){layerEdit(()=>{selText.color=color});}
 }
 const sizeFromPos=p=>Math.round(Math.exp(Math.log(400)*p/1000)*10)/10;
@@ -1539,7 +1540,7 @@ function dabAt(L,from,to,s,str){
   return mkRect(to.x-half-1,to.y-half-1,to.x+half+1,to.y+half+1);
 }
 function dabMove(e){
-  const a=action,q=point(e),s=pref[tool].size,str=pref[tool].op/100*(tool==='smudge'?.9:.8),step=Math.max(1,s*(tool==='smudge'?.1:.2));
+  const a=action,q=point(e),s=pref[tool].size,str=pref[tool].op/100*(tool==='smudge'?.9:.8)*(q.p<1?.25+.75*q.p:1),step=Math.max(1,s*(tool==='smudge'?.1:.2));
   let r=null;const dx=q.x-a.last.x,dy=q.y-a.last.y,len=Math.hypot(dx,dy);if(len<step)return;
   const n=Math.floor(len/step);let prev=a.last;
   for(let i=1;i<=n;i++){const cur={x:a.last.x+dx*i/n*(n*step/len),y:a.last.y+dy*i/n*(n*step/len)};r=union(r,dabAt(a.layer,prev,cur,s,str));prev=cur}
@@ -1585,7 +1586,7 @@ function floodFill(p){
   const limit=selOn?selctx.getImageData(0,0,W,H).data:null,res=floodMark(p,pref.tol,pref.ref==='layer',limit);if(!res)return;
   const box=dilate(res.mark,res.box,pref.expand),L=getLayer(),{op}=curSizeOp();copyBase(L);
   const m=maskCanvas(res.mark,box,hexToRgb(color),255),patch=grabPatch(L.canvas,box);
-  L.ctx.globalAlpha=curParams().op;L.ctx.globalCompositeOperation=L.lock?'source-atop':'source-over';L.ctx.drawImage(m,box.x,box.y);L.ctx.globalAlpha=1;L.ctx.globalCompositeOperation='source-over';freeCanvas(m);
+  L.ctx.globalAlpha=1;L.ctx.globalCompositeOperation=L.lock?'source-atop':'source-over';L.ctx.drawImage(m,box.x,box.y);L.ctx.globalAlpha=1;L.ctx.globalCompositeOperation='source-over';freeCanvas(m);
   render(box);pushPaint(L,box,patch);addRecent(color);
 }
 /* ───────── 선택 영역 ───────── */
@@ -1666,7 +1667,12 @@ function cancelTransient(){if(tf)cancelTransform();if(fl)closeFilter(false);selT
 /* ───────── 글자 상자 ───────── */
 const mctx=mkCanvas(4,4).getContext('2d');
 const textFont=t=>`${t.bold?'700':'400'} ${t.size}px ${t.font}`;
+const layoutCache=new Map();
 function layoutText(t){
+  const key=t.text+'\u0001'+t.size+'|'+t.font+'|'+t.bold+'|'+t.w+'|'+t.outline;const hit=layoutCache.get(key);if(hit)return hit;
+  const res=layoutTextRaw(t);layoutCache.set(key,res);if(layoutCache.size>300)layoutCache.delete(layoutCache.keys().next().value);return res;
+}
+function layoutTextRaw(t){
   mctx.font=textFont(t);const lines=[],maxW=Math.max(t.size*.6,t.w);
   for(const para of t.text.split('\n')){let line='';for(const ch of para){if(line&&mctx.measureText(line+ch).width>maxW){lines.push(line);line=ch.trimStart()}else line+=ch}lines.push(line)}
   const lh=t.size*1.3,pad=t.size*.22+t.outline;return {lines,lh,pad,bw:t.w+pad*2,bh:lines.length*lh+pad*2};
@@ -1706,10 +1712,10 @@ function openTextEditor(t,isNew){
   <div class="grid3"><div class="field"><label for="te-size">글자 크기</label><input id="te-size" type="number" inputmode="numeric" class="text-input" min="8" max="400" value="${t.size}"></div>
   <div class="field"><label for="te-font">글꼴</label><select id="te-font" class="text-input">${fonts.map(([v,n])=>`<option value='${v}' ${v===t.font?'selected':''}>${n}</option>`).join('')}</select></div>
   <div class="field"><label for="te-color">글자 색</label><input id="te-color" type="color" class="text-input" style="padding:3px" value="${t.color}"></div></div>
-  <div class="grid3"><div class="field"><label>정렬</label><div class="seg" id="te-align">${[['left','왼쪽'],['center','가운데'],['right','오른쪽']].map(([v,n])=>`<button data-v="${v}" class="${t.align===v?'active':''}">${n}</button>`).join('')}</div></div>
-  <div class="field"><label for="te-outline">테두리 굵기</label><input id="te-outline" type="number" inputmode="numeric" class="text-input" min="0" max="40" value="${t.outline}"></div>
-  <div class="field"><label for="te-ocolor">테두리 색</label><input id="te-ocolor" type="color" class="text-input" style="padding:3px" value="${t.outlineColor}"></div></div>
-  <label class="check"><input id="te-bold" type="checkbox" ${t.bold?'checked':''}>굵은 글자</label>
+  <div class="field"><label>정렬</label><div class="seg" id="te-align">${[['left','왼쪽'],['center','가운데'],['right','오른쪽']].map(([v,n])=>`<button data-v="${v}" class="${t.align===v?'active':''}">${n}</button>`).join('')}</div></div>
+  <div class="grid3"><div class="field"><label for="te-outline">테두리 굵기</label><input id="te-outline" type="number" inputmode="numeric" class="text-input" min="0" max="40" value="${t.outline}"></div>
+  <div class="field"><label for="te-ocolor">테두리 색</label><input id="te-ocolor" type="color" class="text-input" style="padding:3px" value="${t.outlineColor}"></div>
+  <div class="field"><label>&nbsp;</label><div><label class="check" style="min-height:46px"><input id="te-bold" type="checkbox" ${t.bold?'checked':''}>굵은 글자</label></div></div></div>
   <div class="modal-footer">${isNew?'':'<button class="btn danger" id="te-del">삭제</button>'}<button class="btn outline" id="te-cancel">취소</button><button class="btn primary" id="te-ok">${isNew?'넣기':'바꾸기'}</button></div>`);
   let align=t.align;$$('#te-align button').forEach(b=>b.onclick=()=>{align=b.dataset.v;$$('#te-align button').forEach(x=>x.classList.toggle('active',x===b))});
   $('te-cancel').onclick=closeModal;
@@ -1769,14 +1775,12 @@ $$('#box-ui .bh').forEach(h=>h.addEventListener('pointerdown',e=>{
 /* ───────── 터치 · 펜 · 마우스 입력 ───────── */
 function pickColor(x,y){
   if(!pickC){pickC=mkCanvas(1,1);pctx=pickC.getContext('2d',{willReadFrequently:true})}
-  pctx.globalAlpha=1;pctx.globalCompositeOperation='source-over';pctx.clearRect(0,0,1,1);if(bg!=='transparent'){pctx.fillStyle=bg;pctx.fillRect(0,0,1,1)}
-  for(const l of layers){if(!l.visible||l.opacity<=0)continue;pctx.globalAlpha=l.opacity;pctx.globalCompositeOperation=l.blend;pctx.drawImage(l.canvas,x,y,1,1,0,0,1,1)}
-  pctx.globalAlpha=1;pctx.globalCompositeOperation='source-over';const d=pctx.getImageData(0,0,1,1).data;
+  pctx.setTransform(1,0,0,1,-x,-y);composite(pctx,true,{x,y,w:1,h:1});pctx.setTransform(1,0,0,1,0,0);const d=pctx.getImageData(0,0,1,1).data;
   return d[3]<8?null:'#'+[d[0],d[1],d[2]].map(n=>n.toString(16).padStart(2,'0')).join('');
 }
 function releaseAll(){for(const id of pointers.keys()){try{if(stage.hasPointerCapture(id))stage.releasePointerCapture(id)}catch(e){}}pointers.clear();gesture=null}
 function cancelAction(){
-  const a=action;action=null;if(!a)return;
+  const a=action;action=null;if(!a)return;queueMicrotask(endPenErase);
   if((a.type==='draw'||a.type==='shape'||a.type==='dab')&&a.box){const r=a.box;a.layer.ctx.clearRect(r.x,r.y,r.w,r.h);a.layer.ctx.drawImage(baseC,r.x,r.y,r.w,r.h,r.x,r.y,r.w,r.h);a.layer.rev++;render(r)}
   if(a.type==='textmove'){a.t.x=a.ox;a.t.y=a.oy;render();positionBox()}
   if(a.type==='tfmove'&&tf){tf.cx=a.cx;tf.cy=a.cy;drawTf()}
@@ -1784,7 +1788,7 @@ function cancelAction(){
   if(tool==='hand')stage.style.cursor='grab';
 }
 function finishAction(){
-  const a=action;action=null;if(!a)return;if(tool==='hand')stage.style.cursor='grab';
+  const a=action;action=null;if(!a)return;queueMicrotask(endPenErase);if(tool==='hand')stage.style.cursor='grab';
   if((a.type==='draw'||a.type==='shape'||a.type==='dab')&&a.box){pushPaint(a.layer,a.box,grabPatch(baseC,a.box));$('canvas-tag').textContent='나의 그림, 나의 색깔';if(a.type!=='dab'&&!a.erase)addRecent(a.col)}
   else if(a.type==='tap')doTap(a.p);
   else if(a.type==='textmove'){if(a.moved){pushEntry({k:'s',before:a.before,after:structSnap(),cost:0})}else if(a.wasSel)openTextEditor(a.t,false)}
@@ -1798,7 +1802,8 @@ function doTap(p){
   else if(tool==='wand')wandSelect(p);
   else if(tool==='fill'){if(layerReady())floodFill(p)}
 }
-let prevTool='brush';
+let prevTool='brush',penEraseFrom=null;
+function endPenErase(){if(penEraseFrom){tool=penEraseFrom;penEraseFrom=null;updateControls()}}
 function gestureStart(){
   cancelAction();const ps=[...pointers.values()];if(ps.length<2)return;const a=ps[0],b=ps[1],g=gesture;
   gesture={distance:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y)),scale,center:{x:(a.x+b.x)/2,y:(a.y+b.y)/2},tx,ty,
@@ -1824,7 +1829,7 @@ function pointerDown(e){
     case 'lasso':lassoPts=[p];action={type:'lasso'};drawOverlay();return;
     case 'shape':if(layerReady())beginShape(p);return;
     case 'smudge':case 'blur':if(layerReady())beginDab(p);return;
-    default:if(layerReady())beginBrush(p);
+    default:if(layerReady()){if(e.pointerType==='pen'&&(e.button===5||(e.buttons&32))&&tool!=='eraser'){penEraseFrom=tool;tool='eraser'}beginBrush(p)}
   }
 }
 function moveTo(e){
@@ -1894,7 +1899,7 @@ function openFilter(){
   fl={layer:L,box,orig:L.ctx.getImageData(box.x,box.y,box.w,box.h),sel:selOn?selctx.getImageData(box.x,box.y,box.w,box.h).data:null,id:null,vals:{},pending:0};
   const list=$('fs-list');list.replaceChildren();
   for(const f of FILTERS){const b=document.createElement('button');b.textContent=f.name;b.dataset.f=f.id;b.onclick=()=>selectFilter(f.id);list.append(b)}
-  $('filter-sheet').hidden=false;updateSelUI();selectFilter('bc');
+  $('filter-sheet').hidden=false;updateSelUI();selectFilter('bc');requestAnimationFrame(relayout);
   $('fs-note').textContent=selOn?'선택 영역 안에만 적용돼요.':`‘${L.name}’ 레이어 전체에 적용돼요.`;
 }
 function selectFilter(id){
@@ -1911,15 +1916,26 @@ function selectFilter(id){
   if(!f.p.length)host.innerHTML='<p class="panel-note">조절할 값이 없어요. ‘적용’을 누르면 바뀐 모습이 남아요.</p>';
   previewFilter();
 }
-function previewFilter(){if(!fl||fl.pending)return;fl.pending=requestAnimationFrame(()=>{fl.pending=0;if(!fl)return;const out=runFilter(fl.id,fl.orig,fl.vals);if(fl.sel){const o=out.data,s=fl.orig.data,m=fl.sel;for(let i=3;i<o.length;i+=4){const a=m[i]/255;if(a<1){for(let k=-3;k<=0;k++)o[i+k]=s[i+k]+(o[i+k]-s[i+k])*a}}}fl.layer.ctx.putImageData(out,fl.box.x,fl.box.y);render(fl.box)})}
+const HEAVY_FILTERS=new Set(['blur','sharp','edge','emboss','clouds','mosaic','retro']);
+function previewFilter(){if(!fl)return;if(fl.pending){clearTimeout(fl.pending)}fl.pending=setTimeout(()=>{fl.pending=0;if(!fl)return;const out=runFilter(fl.id,fl.orig,fl.vals);if(fl.sel){const o=out.data,s=fl.orig.data,m=fl.sel;for(let i=3;i<o.length;i+=4){const a=m[i]/255;if(a<1){for(let k=-3;k<=0;k++)o[i+k]=s[i+k]+(o[i+k]-s[i+k])*a}}}fl.layer.ctx.putImageData(out,fl.box.x,fl.box.y);render(fl.box)},HEAVY_FILTERS.has(fl.id)?140:16)}
 function closeFilter(apply){
-  if(!fl)return;if(fl.pending)cancelAnimationFrame(fl.pending);const f=fl;fl=null;$('filter-sheet').hidden=true;
+  if(!fl)return;if(fl.pending)clearTimeout(fl.pending);const f=fl;fl=null;$('filter-sheet').hidden=true;requestAnimationFrame(relayout);
   if(apply){const out=runFilter(f.id,f.orig,f.vals);if(f.sel){const o=out.data,s=f.orig.data,m=f.sel;for(let i=3;i<o.length;i+=4){const a=m[i]/255;if(a<1)for(let k=-3;k<=0;k++)o[i+k]=s[i+k]+(o[i+k]-s[i+k])*a}}
     f.layer.ctx.putImageData(out,f.box.x,f.box.y);const patch=makeCanvas(f.box.w,f.box.h);patch.getContext('2d').putImageData(f.orig,0,0);render(f.box);pushPaint(f.layer,f.box,patch);toast('필터를 적용했어요.',1600)}
   else{f.layer.ctx.putImageData(f.orig,f.box.x,f.box.y);render(f.box)}
   updateSelUI();
 }
-function blurData(d,w,h,r){
+let canvasBlurOK=null;
+function canFilterBlur(){if(canvasBlurOK!==null)return canvasBlurOK;try{const c=mkCanvas(8,8),x=c.getContext('2d');x.filter='blur(2px)';if(x.filter!=='blur(2px)')return canvasBlurOK=false;x.fillStyle='#000';x.fillRect(3,3,2,2);x.filter='none';const t=mkCanvas(8,8),y=t.getContext('2d',{willReadFrequently:true});y.filter='blur(2px)';y.drawImage(c,0,0);canvasBlurOK=y.getImageData(1,1,1,1).data[3]>0}catch(e){canvasBlurOK=false}return canvasBlurOK}
+function blurFast(d,w,h,r){
+  // 가장자리 픽셀을 바깥으로 늘려 붙인 뒤 흐리게 해서, 도화지 테두리가 투명하게 빠지지 않게 함
+  const p=Math.ceil(r*1.2)+2,W2=w+p*2,H2=h+p*2,src=mkCanvas(w,h),a=mkCanvas(W2,H2),b=mkCanvas(W2,H2),ax=a.getContext('2d'),bx=b.getContext('2d',{willReadFrequently:true});
+  src.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(d),w,h),0,0);ax.imageSmoothingEnabled=false;
+  ax.drawImage(src,p,p);ax.drawImage(src,0,0,w,1,p,0,w,p);ax.drawImage(src,0,h-1,w,1,p,p+h,w,p);ax.drawImage(src,0,0,1,h,0,p,p,h);ax.drawImage(src,w-1,0,1,h,p+w,p,p,h);
+  ax.drawImage(src,0,0,1,1,0,0,p,p);ax.drawImage(src,w-1,0,1,1,p+w,0,p,p);ax.drawImage(src,0,h-1,1,1,0,p+h,p,p);ax.drawImage(src,w-1,h-1,1,1,p+w,p+h,p,p);
+  bx.filter=`blur(${r*.6}px)`;bx.drawImage(a,0,0);bx.filter='none';const out=bx.getImageData(p,p,w,h).data;[src,a,b].forEach(freeCanvas);return out}
+function blurData(d,w,h,r){if(canFilterBlur()&&w*h>20000)return blurFast(d,w,h,r);return blurDataJS(d,w,h,r)}
+function blurDataJS(d,w,h,r){
   const n=w*h,a=new Float32Array(n*4),b=new Float32Array(n*4);
   for(let i=0;i<n;i++){const al=d[i*4+3]/255;a[i*4]=d[i*4]*al;a[i*4+1]=d[i*4+1]*al;a[i*4+2]=d[i*4+2]*al;a[i*4+3]=d[i*4+3]}
   const rr=Math.max(1,Math.round(r/1.7)),passH=(s,t)=>{for(let y=0;y<h;y++){const row=y*w;for(let c=0;c<4;c++){let sum=0;for(let k=-rr;k<=rr;k++)sum+=s[(row+clamp(k,0,w-1))*4+c];for(let x=0;x<w;x++){t[(row+x)*4+c]=sum/(2*rr+1);sum+=s[(row+Math.min(w-1,x+rr+1))*4+c]-s[(row+Math.max(0,x-rr))*4+c]}}}},
@@ -2081,7 +2097,7 @@ function renderBwList(){
   const host=$('bw-list'),items=bwItems(),cur=getDef(curBrushId()).id;host.replaceChildren();
   $('bw-title').textContent=`${tool==='eraser'?'지우개 브러시':'브러시'} (${bw.tab==='custom'?pref.custom.length:BRUSHES.length})`;
   if(bw.io)bw.io.disconnect();
-  bw.io=new IntersectionObserver(ents=>{for(const en of ents)if(en.isIntersecting){const c=en.target;bw.io.unobserve(c);const d=getDef(c.dataset.id);renderBrushPreview(c,d)}},{root:host,rootMargin:'200px'});
+  bw.io=new IntersectionObserver(ents=>{for(const en of ents){const c=en.target;if(en.isIntersecting){if(!c.dataset.done){c.width=380;c.height=92;renderBrushPreview(c,getDef(c.dataset.id));c.dataset.done='1'}}else if(c.dataset.done){c.width=0;c.height=0;delete c.dataset.done}}},{root:host,rootMargin:'300px'});
   if(!items.length){host.innerHTML=`<div class="bw-empty">${bw.tab==='custom'?'아직 나만의 브러시가 없어요.<br>‘기본’ 탭 목록에서 ⊕ 버튼을 누르면 지금 설정 그대로 여기에 추가돼요.':'찾는 브러시가 없어요.'}</div>`;return}
   const frag=document.createDocumentFragment();
   for(const d of items){
@@ -2123,7 +2139,7 @@ function renderBwParams(){
   const body=$('bw-pbody'),p=curParams();body.replaceChildren();
   const addSlider=(k,label,mn,mx,val,fmt,onset)=>{const w=document.createElement('div');w.innerHTML=`<label class="control-label">${label} <output class="number">${fmt(val)}</output></label><div class="slider-row"><button class="step" data-d="-1" aria-label="${label} 줄이기">−</button><input type="range" min="${mn}" max="${mx}" value="${val}" aria-label="${label}"><button class="step" data-d="1" aria-label="${label} 늘리기">+</button></div>`;
     const inp=w.querySelector('input'),out=w.querySelector('output'),set=v=>{inp.value=v;out.textContent=fmt(+inp.value);fillRange(inp);onset(+inp.value);renderBwPreview();drawCardPreview()};
-    inp.oninput=()=>set(inp.value);w.querySelectorAll('.step').forEach(s=>s.onclick=()=>set(+inp.value+(+s.dataset.d)));fillRange(inp);body.append(w)};
+    inp.oninput=()=>set(inp.value);w.querySelectorAll('.step').forEach(s=>s.onclick=()=>{const dd=+s.dataset.d;if(k==='size'){const z=sizeFromPos(+inp.value),nz=clamp(z+dd*Math.max(.5,z*.08),1,400);let np=posFromSize(nz);if(np===+inp.value)np+=dd;set(np)}else set(+inp.value+dd)});fillRange(inp);body.append(w)};
   for(const it of bwTabItems(bw.ptab)){
     if(typeof it==='object'&&it.k){const v=Math.round((p[it.k]??0)*it.sc);addSlider(it.k,it.label,it.mn,it.mx,v,x=>x+it.unit,x=>setParam(it.k,x/it.sc))}
     else if(it==='size'){addSlider('size','굵기',0,1000,posFromSize(p.size),x=>sizeFromPos(x).toFixed(1)+'px',x=>{setParam('size',sizeFromPos(x));updateControls()})}
@@ -2137,7 +2153,7 @@ function renderBwParams(){
       const s=document.createElement('div');s.innerHTML=`<label class="control-label">대칭 자</label><div class="seg">${[['none','끄기'],['v','좌우'],['h','상하'],['quad','4방향']].map(([v,n])=>`<button data-v="${v}" class="${pref.sym===v?'active':''}">${n}</button>`).join('')}</div>`;
       s.querySelectorAll('button').forEach(b=>b.onclick=()=>{pref.sym=b.dataset.v;savePref();s.querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));updateControls();drawOverlay()});body.append(s)}
     else if(it==='custom'){const d=getDef(curBrushId()),isC=d.id.startsWith('c_'),w=document.createElement('div');w.innerHTML=`<p class="bw-note">지금 브러시: <b>${safeText(d.name)}</b></p><div class="bw-btns"><button data-a="add">나만의 브러시로 저장</button>${isC?'<button data-a="rename">이름 바꾸기</button><button data-a="del">나만의 브러시에서 지우기</button>':''}</div>`;
-      w.onclick=e=>{const a=e.target.closest('button')?.dataset.a;if(a==='add'){addCustom(d.id);if(bw.tab==='custom')renderBwList()}else if(a==='del')removeCustom(d.id);else if(a==='rename'){const n=prompt('새 이름',d.name);if(n&&n.trim()){d.name=n.trim().slice(0,40);savePref();renderBwList();renderBwParams();updateControls()}}};body.append(w)}
+      w.onclick=e=>{const a=e.target.closest('button')?.dataset.a;if(a==='add'){addCustom(d.id);if(bw.tab==='custom')renderBwList()}else if(a==='del')removeCustom(d.id);else if(a==='rename'){showModal('브러시 이름 바꾸기',`<input class="text-input" id="br-name" maxlength="40" value="${safeText(d.name)}" aria-label="새 브러시 이름" data-autofocus><div class="modal-footer"><button class="btn outline" id="br-no">취소</button><button class="btn primary" id="br-ok">바꾸기</button></div>`);$('br-no').onclick=closeModal;const go=()=>{const n=$('br-name').value.trim();closeModal();if(n){d.name=n.slice(0,40);savePref();renderBwList();renderBwParams();updateControls()}};$('br-ok').onclick=go;$('br-name').onkeydown=ev=>{if(ev.key==='Enter'){ev.preventDefault();go()}}}};body.append(w)}
     else if(it.note){const n=document.createElement('p');n.className='bw-note';n.textContent=it.note;body.append(n)}
   }
 }
